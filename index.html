@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Meeting Snack Tally</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&display=swap">
+  <style>
+/* Layout: sticky header with tabs; a day ledger grid (people × 5 snacks) that folds into per-person cards on phones; totals view summarises any date range. */
+:root {
+  --bg: #f3f5f2;
+  --surface: #ffffff;
+  --line: #dde3dc;
+  --fg: #1b2420;
+  --muted: #5f6d66;
+  --accent: #1f6b5f;
+  --accent-ink: #ffffff;
+  --accent-soft: #e1efeb;
+  --warn-bg: #fff4d6;
+  --warn-fg: #6b4a00;
+  --banana: #c99700;
+  --bar: #4a63cf;
+  --almonds: #a26b3f;
+  --jerky: #b03f36;
+  --chips: #22895c;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body: "DM Sans", "Helvetica Neue", "Segoe UI", system-ui, sans-serif;
+  --r: 10px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121816; --surface: #1a2220; --line: #2c3834; --fg: #e8eeeb; --muted: #9aaba4;
+    --accent: #5cc3b0; --accent-ink: #0d1f1b; --accent-soft: #1d3530;
+    --warn-bg: #3a2f12; --warn-fg: #f3d68a;
+    --banana: #f0c43a; --bar: #8c9df0; --almonds: #d39d72; --jerky: #ec7b70; --chips: #5fcf98;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.45; padding-bottom: env(safe-area-inset-bottom, 0px); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Header */
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding-block: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand h1 { font-family: var(--display); font-weight: 800; font-size: 1.35rem; letter-spacing: -0.01em; margin: 0; }
+.dots { display: flex; gap: 3px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; display: block; }
+.tabs { display: flex; gap: 4px; background: var(--bg); padding: 4px; border-radius: 999px; }
+.tabs a { text-decoration: none; color: var(--muted); font-weight: 500; padding: 6px 14px; border-radius: 999px; }
+.tabs a[aria-current="page"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+
+main.wrap { padding-block: 20px 48px; display: grid; gap: 18px; }
+.notice { background: var(--warn-bg); color: var(--warn-fg); border-radius: var(--r); padding: 10px 14px; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 1.15rem; margin: 0; text-wrap: balance; }
+.sub { color: var(--muted); margin: 2px 0 0; }
+
+/* Buttons */
+.btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 12px; font-weight: 500; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.danger { color: var(--jerky); }
+.btn:disabled { opacity: .5; cursor: default; }
+input[type="date"], input[type="text"], select { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 7px 10px; min-width: 0; }
+
+/* Day bar */
+.daybar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.daypick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.daypick .arrow { width: 36px; height: 36px; padding: 0; font-size: 1.1rem; }
+.dayname { font-family: var(--display); font-weight: 600; font-size: 1.5rem; margin: 0; }
+
+/* Ledger grid */
+.ledger { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(8rem, 1.4fr) repeat(5, minmax(0, 1fr)) 4.5rem; align-items: center; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row > * { padding: 10px 8px; min-width: 0; }
+.row.head { background: var(--bg); font-size: .8rem; color: var(--muted); }
+.row.foot { background: var(--accent-soft); font-weight: 700; }
+.snackhead { display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }
+.snackhead b { color: var(--fg); font-weight: 600; font-size: .85rem; }
+.snackhead small { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+.pname { font-weight: 600; overflow-wrap: anywhere; padding-left: 16px !important; }
+.pname .gone { font-weight: 400; color: var(--muted); font-size: .8rem; }
+.pname .mini { display: none; color: var(--muted); font-weight: 500; }
+.rowtotal { text-align: right; padding-right: 16px !important; font-weight: 700; }
+.cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+.snackbtn { position: relative; width: 60px; height: 60px; padding: 0; border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--c) 35%, var(--line)); background: color-mix(in srgb, var(--c) 14%, var(--surface)); display: grid; place-items: center; transition: transform .12s ease, box-shadow .12s ease, filter .15s ease; }
+.snackbtn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 4px 10px color-mix(in srgb, var(--c) 30%, transparent); border-color: var(--c); }
+.snackbtn:active:not(:disabled) { transform: scale(.93); }
+.snackbtn.zero { background: var(--surface); border-color: var(--line); }
+.snackbtn.zero .icon { filter: grayscale(.85); opacity: .5; }
+.snackbtn.zero:hover .icon { filter: none; opacity: 1; }
+.snackbtn:disabled { cursor: default; }
+.snackbtn .count { position: absolute; top: -7px; right: -7px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--fg); color: var(--bg); font-weight: 700; font-size: .85rem; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--surface); }
+.snackbtn.zero .count { display: none; }
+.snackbtn.bumped .count { animation: pop .35s ease; }
+.snackbtn.bumped .icon { animation: wiggle .35s ease; }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.45); } 100% { transform: scale(1); } }
+@keyframes wiggle { 0%,100% { transform: rotate(0); } 30% { transform: rotate(-10deg) scale(1.08); } 65% { transform: rotate(7deg); } }
+@media (prefers-reduced-motion: reduce) { .snackbtn, .snackbtn .count, .snackbtn .icon { animation: none !important; transition: none !important; } }
+.undo { border: 0; background: none; color: var(--muted); font-size: .78rem; font-weight: 600; padding: 2px 8px; border-radius: 6px; }
+.undo:hover:not(:disabled) { background: var(--bg); color: var(--fg); }
+.undo:disabled { visibility: hidden; }
+.foot .cell { font-size: 1.05rem; flex-direction: row; gap: 6px; }
+.icon { width: 26px; height: 26px; display: block; }
+.icon.lg { width: 44px; height: 44px; }
+.snackhead .icon { width: 34px; height: 34px; }
+
+.empty { padding: 28px 20px; text-align: center; color: var(--muted); display: grid; gap: 10px; justify-items: center; }
+.empty strong { color: var(--fg); font-size: 1.05rem; }
+
+@media (max-width: 680px) {
+  .row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .row > * { padding: 8px 2px; }
+  .row .pname { grid-column: 1 / -1; padding: 12px 14px 0 !important; display: flex; justify-content: space-between; gap: 8px; }
+  .row .pname .mini { display: inline; }
+  .row .rowtotal { display: none; }
+  .row.head .pname { display: none; }
+  .row.foot .pname { padding-bottom: 0 !important; }
+  .cell { padding-top: 12px !important; padding-bottom: 8px !important; }
+  .foot .cell { padding-top: 8px !important; padding-bottom: 12px !important; }
+  .snackbtn { width: 54px; height: 54px; border-radius: 14px; }
+  .icon.lg { width: 40px; height: 40px; }
+  .snackhead .icon { width: 30px; height: 30px; }
+  .snackhead small { display: none; }
+}
+
+/* Totals */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; justify-content: space-between; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.filters label { display: grid; gap: 3px; font-size: .78rem; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 4px; min-width: 0; }
+.tile .lab { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
+.tile .big { font-family: var(--display); font-weight: 800; font-size: 1.9rem; line-height: 1; }
+.tile .unit { font-size: .75rem; color: var(--muted); }
+.tile.all { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.tile.all .lab, .tile.all .unit { color: inherit; opacity: .85; }
+.bar { height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--c); }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.tablebox { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; }
+th, td { padding: 10px 12px; text-align: right; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+thead th { border-top: 0; background: var(--bg); font-size: .8rem; color: var(--muted); font-weight: 600; }
+th:first-child, td:first-child { text-align: left; }
+tfoot td { background: var(--accent-soft); font-weight: 700; }
+td.z { color: var(--muted); opacity: .5; }
+td.tot { font-weight: 700; }
+
+.days { display: grid; gap: 8px; }
+.dayitem { display: grid; grid-template-columns: minmax(9rem, auto) 1fr auto; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; text-align: left; width: 100%; }
+.dayitem:hover { border-color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: .85rem; padding: 2px 8px 2px 4px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); }
+.chip .icon { width: 20px; height: 20px; }
+@media (max-width: 560px) { .dayitem { grid-template-columns: 1fr auto; } .dayitem .chips { grid-column: 1 / -1; grid-row: 2; } }
+
+/* People */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; }
+.addform { display: flex; gap: 8px; flex-wrap: wrap; }
+.addform input { flex: 1 1 12rem; }
+.plist { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.plist li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.plist li input { flex: 1 1 10rem; }
+.plist .gone-name { flex: 1 1 10rem; color: var(--muted); }
+.hint { color: var(--muted); font-size: .85rem; margin: 0; }
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: .9rem; z-index: 20; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <div class="dots" aria-hidden="true"><i style="background:var(--banana)"></i><i style="background:var(--bar)"></i><i style="background:var(--almonds)"></i><i style="background:var(--jerky)"></i><i style="background:var(--chips)"></i></div>
+      <h1>Meeting Snack Tally</h1>
+    </div>
+    <nav class="tabs" aria-label="Views">
+      <a href="#record" data-view="record">Record</a>
+      <a href="#totals" data-view="totals">Totals</a>
+      <a href="#people" data-view="people">People</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="notice" class="notice" hidden></div>
+
+  <section id="view-record" aria-labelledby="dayname">
+    <div style="display:grid;gap:14px">
+      <div class="daybar">
+        <div>
+          <p class="sub">Meeting day</p>
+          <h2 id="dayname" class="dayname">…</h2>
+        </div>
+        <div class="daypick">
+          <button class="btn arrow" id="prevDay" aria-label="Previous day">‹</button>
+          <input type="date" id="dayInput" aria-label="Pick a day">
+          <button class="btn arrow" id="nextDay" aria-label="Next day">›</button>
+          <button class="btn" id="todayBtn">Today</button>
+        </div>
+      </div>
+      <div class="ledger" id="grid"><div class="empty">Loading the tally…</div></div>
+      <p class="hint">Tap a snack each time someone takes one, or tap −1 under it to take one back. Changes are saved in this browser on this device. To share them, use Export on the People page.</p>
+    </div>
+  </section>
+
+  <section id="view-totals" hidden>
+    <div style="display:grid;gap:16px">
+      <div class="toolbar">
+        <div>
+          <h2>Totals</h2>
+          <p class="sub" id="rangeLabel">All time</p>
+        </div>
+        <div class="filters">
+          <label>Period
+            <select id="range">
+              <option value="all">All time</option>
+              <option value="week">This week</option>
+              <option value="month">This month</option>
+              <option value="last30">Last 30 days</option>
+              <option value="custom">Custom dates</option>
+            </select>
+          </label>
+          <label id="fromWrap" hidden>From <input type="date" id="fromDate"></label>
+          <label id="toWrap" hidden>To <input type="date" id="toDate"></label>
+          <button class="btn" id="copyBtn">Copy summary</button>
+        </div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+      <div class="tablebox"><table id="totTable"></table></div>
+      <div style="display:grid;gap:10px">
+        <h2>By meeting day</h2>
+        <div class="days" id="dayList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="view-people" hidden>
+    <div style="display:grid;gap:18px">
+      <div class="panel">
+        <div>
+          <h2>Who's in the meeting</h2>
+          <p class="sub">Everyone on this list gets a row on the Record page. Removing someone keeps their past snacks in the totals.</p>
+        </div>
+        <form class="addform" id="addForm">
+          <input type="text" id="newName" placeholder="Name" maxlength="40" aria-label="New person's name" autocomplete="off">
+          <button class="btn primary" type="submit">Add person</button>
+        </form>
+        <ul class="plist" id="activeList"></ul>
+        <div id="goneWrap" hidden style="display:grid;gap:8px">
+          <p class="hint">Removed</p>
+          <ul class="plist" id="goneList"></ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div>
+          <h2>Back up and share</h2>
+          <p class="sub">The tally lives only in this browser. Export saves it as a file you can keep or send to someone. Import merges a file into this browser's tally: new people and days are added, and where both have the same person on the same day, the most recently changed numbers win.</p>
+        </div>
+        <div class="addform">
+          <button class="btn" id="exportBtn" type="button">Export data</button>
+          <button class="btn" id="importBtn" type="button">Import data</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+(() => {
+  const STORE_KEY = "snackTally.v1";
+  const SNACKS = [
+    { key: "banana",  name: "Bananas",       unit: "each",    one: "banana" },
+    { key: "bar",     name: "Protein bars",  unit: "bars",    one: "protein bar" },
+    { key: "almonds", name: "Almonds",       unit: "packs",   one: "pack of almonds" },
+    { key: "jerky",   name: "Jerky",         unit: "packs",   one: "pack of jerky" },
+    { key: "chips",   name: "Chips",         unit: "packets", one: "packet of chips" },
+  ];
+  const ICONS = {
+    banana:
+      '<path d="M8 11C9 28 22 40 42 35C44 34 44 31.5 42 31.5C26 33 17 24 16 11Z" fill="#f7c928"/>' +
+      '<path d="M8 11C9 28 22 40 42 35C29 37 14 30 10 14Z" fill="#dea412"/>' +
+      '<path d="M15.5 13C17 23 24 29.5 36 31" fill="none" stroke="#fff4b8" stroke-width="1.8" stroke-linecap="round" opacity=".85"/>' +
+      '<path d="M16 11.5L15 5.5L10.5 5.5L8 11Z" fill="#7a5a22"/><rect x="10" y="4" width="5.5" height="2.4" rx="1" fill="#5b4116"/>' +
+      '<circle cx="43" cy="33.2" r="1.8" fill="#4a3512"/>',
+    bar:
+      '<g transform="rotate(-14 24 24)">' +
+      '<path d="M4 16l2 2-2 2 2 2-2 2 2 2-2 2 2 2-2 2h5V14H4z" fill="#3449a8"/>' +
+      '<path d="M44 16l-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2 2h-5V14h5z" fill="#3449a8"/>' +
+      '<rect x="8" y="14" width="32" height="20" rx="2.5" fill="#4f6be0"/>' +
+      '<rect x="8" y="14" width="32" height="4" rx="2" fill="#7f95f0"/>' +
+      '<rect x="14" y="19.5" width="20" height="10" rx="2" fill="#fff"/>' +
+      '<rect x="17" y="22" width="14" height="2.6" rx="1.3" fill="#ef5b4c"/>' +
+      '<rect x="17" y="25.8" width="9" height="1.6" rx=".8" fill="#4f6be0"/>' +
+      '</g>',
+    almonds:
+      '<g transform="rotate(-28 18 26)"><path d="M18 9C26 14 29 25 25 33C22.5 38 13.5 38 11 33C7 25 10 14 18 9Z" fill="#8f5a2b"/>' +
+      '<path d="M18 13C16 20 16 27 18 34M14.5 18C13.5 23 13.6 28 15 32M21.5 18C22.5 23 22.4 28 21 32" fill="none" stroke="#6e4220" stroke-width="1.1" stroke-linecap="round"/></g>' +
+      '<g transform="rotate(22 31 25)"><path d="M31 7C40 13 43 25 38 34C35 39.5 27 39.5 24 34C19 25 22 13 31 7Z" fill="#c1824a"/>' +
+      '<path d="M31 7C40 13 43 25 38 34C36 37 33 38.5 31 38.5C36 30 37 17 31 7Z" fill="#a66b37"/>' +
+      '<path d="M31 12C29 20 29 28 31 35M27 17C26 23 26.2 28 27.6 32M35 17C36 23 35.8 28 34.4 32" fill="none" stroke="#8a5428" stroke-width="1.1" stroke-linecap="round"/>' +
+      '<path d="M28 12C26.5 15 25.5 18 25.3 21" fill="none" stroke="#f0c597" stroke-width="1.6" stroke-linecap="round"/></g>',
+    jerky:
+      '<path d="M5 19C11 11 17 18 24 13C30 9 36 13 43 11L44 28C37 31 32 26 26 31C19 37 12 31 5 35Z" fill="#7d2f22"/>' +
+      '<path d="M5 19C11 11 17 18 24 13C30 9 36 13 43 11L43.3 16C36 17 31 14 25 18C18 22 12 16 5.5 23Z" fill="#a4473a"/>' +
+      '<path d="M9 26C14 23 19 27 25 23C30 20 35 22 40 19" fill="none" stroke="#c97a5d" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<path d="M12 31C17 29 21 31 26 27M30 26C33 25 37 26 41 23" fill="none" stroke="#b55f48" stroke-width="1.3" stroke-linecap="round"/>',
+    chips:
+      '<path d="M10 9H38L36.5 39H11.5Z" fill="#22a06b"/>' +
+      '<path d="M30 9H38L36.5 39H29Z" fill="#1a8457"/>' +
+      '<path d="M9 5h30v5l-2.5-1.6L34 10l-2.5-1.6L29 10l-2.5-1.6L24 10l-2.5-1.6L19 10l-2.5-1.6L14 10l-2.5-1.6L9 10Z" fill="#157049"/>' +
+      '<path d="M11 43h26v-5l-2.2 1.6-2.2-1.6-2.2 1.6-2.2-1.6-2.2 1.6-2.2-1.6-2.2 1.6-2.2-1.6-2.2 1.6-2.2-1.6-2.2 1.6Z" fill="#157049"/>' +
+      '<rect x="13" y="12.5" width="22" height="5" rx="2.5" fill="#fff"/>' +
+      '<rect x="16" y="14.2" width="16" height="1.6" rx=".8" fill="#e0492f"/>' +
+      '<circle cx="24" cy="28" r="8" fill="#fff3c4"/>' +
+      '<path d="M18.5 29C19 24 23 21.5 27.5 22.8C30 24 30.5 27 29.5 30C27 33.5 21 34 18.5 29Z" fill="#f4b53a"/>' +
+      '<circle cx="22.5" cy="27" r=".9" fill="#c9861a"/><circle cx="26" cy="29.5" r=".9" fill="#c9861a"/><circle cx="25.5" cy="25.3" r=".7" fill="#c9861a"/>',
+  };
+  const icon = (k, cls = "") => `<svg class="icon ${cls}" viewBox="0 0 48 48" aria-hidden="true">${ICONS[k]}</svg>`;
+  let lastBump = "";
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const zero = () => Object.fromEntries(SNACKS.map((s) => [s.key, 0]));
+  const pad = (n) => String(n).padStart(2, "0");
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+  const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
+  const today = () => iso(new Date());
+  const longDate = (s) => parse(s).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const shortDate = (s) => parse(s).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const sum = (c) => SNACKS.reduce((a, s) => a + (Number(c?.[s.key]) || 0), 0);
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- state (saved in this browser's localStorage) ----------
+  let curDate = today();
+  const people = new Map();   // id -> {name, active, order, updatedAt}
+  const tally = new Map();    // "date__personId" -> {date, person, counts, updatedAt}
+  const tallyId = (date, pid) => `${date}__${pid}`;
+  const sortedPeople = () => [...people.entries()].sort((a, b) => (a[1].order || 0) - (b[1].order || 0));
+
+  function notice(msg) { const n = $("notice"); n.textContent = msg || ""; n.hidden = !msg; }
+  let toastT;
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2600); }
+
+  function load() {
+    people.clear(); tally.clear();
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(STORE_KEY) || "null"); }
+    catch { notice("The saved tally on this device couldn't be read, so it's starting empty."); }
+    if (data && typeof data === "object") {
+      for (const [id, p] of Object.entries(data.people || {})) people.set(id, p);
+      for (const [id, t] of Object.entries(data.tally || {})) tally.set(id, t);
+    }
+  }
+
+  function snapshot() {
+    return { app: "meeting-snack-tally", version: 1, exportedAt: new Date().toISOString(), people: Object.fromEntries(people), tally: Object.fromEntries(tally) };
+  }
+
+  function persist() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); return true; }
+    catch {
+      notice("This browser wouldn't save the change (storage may be full, or private browsing may block it). Export your data to keep a copy.");
+      return false;
+    }
+  }
+
+  // ---------- writes ----------
+  function bump(pid, snack, delta) {
+    const id = tallyId(curDate, pid);
+    const counts = { ...zero(), ...(tally.get(id)?.counts || {}) };
+    counts[snack] = Math.max(0, (Number(counts[snack]) || 0) + delta);
+    // Keep zeroed entries (with a timestamp) so a "take back" wins over an older import.
+    tally.set(id, { date: curDate, person: pid, counts, updatedAt: Date.now() });
+    persist();
+    lastBump = delta > 0 ? `${pid}|${snack}` : "";
+    renderRecord(); renderTotals();
+    lastBump = "";
+  }
+
+  function savePerson(id, body) {
+    people.set(id, { ...body, updatedAt: Date.now() });
+    const ok = persist();
+    renderAll();
+    return ok;
+  }
+
+  // ---------- record view ----------
+  function renderRecord() {
+    $("dayname").textContent = longDate(curDate);
+    $("dayInput").value = curDate;
+    const grid = $("grid");
+    const dayRows = new Map();
+    for (const v of tally.values()) if (v.date === curDate && sum(v.counts) > 0) dayRows.set(v.person, v.counts);
+    const list = sortedPeople().filter(([id, p]) => p.active !== false || dayRows.has(id));
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty"><strong>No one on the list yet</strong><span>Add the people who come to this meeting, then tap a snack each time someone takes one.</span><a class="btn primary" href="#people" style="text-decoration:none">Add people</a></div>`;
+      return;
+    }
+    const head = `<div class="row head"><div class="pname">Person</div>${SNACKS.map((s) => `<div class="snackhead">${icon(s.key)}<b>${s.name}</b><small>${s.unit}</small></div>`).join("")}<div class="rowtotal">Total</div></div>`;
+    const colTot = zero();
+    const rows = list.map(([pid, p]) => {
+      const c = { ...zero(), ...(dayRows.get(pid) || {}) };
+      SNACKS.forEach((s) => (colTot[s.key] += Number(c[s.key]) || 0));
+      const t = sum(c);
+      const nm = esc(p.name || "Unnamed");
+      return `<div class="row"><div class="pname"><span>${nm}${p.active === false ? ' <span class="gone">(removed)</span>' : ""}</span><span class="mini num">${t} total</span></div>${SNACKS.map((s) => {
+        const n = Number(c[s.key]) || 0;
+        const bumped = lastBump === `${pid}|${s.key}` ? " bumped" : "";
+        return `<div class="cell" style="--c:var(--${s.key})"><button class="snackbtn${n ? "" : " zero"}${bumped}" data-p="${esc(pid)}" data-s="${s.key}" data-d="1" aria-label="Add one ${s.one} for ${nm}, now ${n}" title="Add one ${s.one}">${icon(s.key, "lg")}<span class="count num">${n}</span></button><button class="undo" data-p="${esc(pid)}" data-s="${s.key}" data-d="-1" ${n === 0 ? "disabled" : ""} aria-label="Take back one ${s.one} for ${nm}" title="Take one back">−1</button></div>`;
+      }).join("")}<div class="rowtotal num">${t}</div></div>`;
+    }).join("");
+    const foot = `<div class="row foot"><div class="pname"><span>Day total</span><span class="mini num">${sum(colTot)}</span></div>${SNACKS.map((s) => `<div class="cell num" style="--c:var(--${s.key})">${icon(s.key)}${colTot[s.key]}</div>`).join("")}<div class="rowtotal num">${sum(colTot)}</div></div>`;
+    grid.innerHTML = head + rows + foot;
+  }
+
+  $("grid").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-p]");
+    if (b && b.classList.contains("snackbtn")) b.blur();
+    if (!b || b.disabled) return;
+    bump(b.dataset.p, b.dataset.s, Number(b.dataset.d));
+  });
+  $("prevDay").onclick = () => { curDate = addDays(curDate, -1); renderRecord(); };
+  $("nextDay").onclick = () => { curDate = addDays(curDate, 1); renderRecord(); };
+  $("todayBtn").onclick = () => { curDate = today(); renderRecord(); };
+  $("dayInput").addEventListener("change", (e) => { if (e.target.value) { curDate = e.target.value; renderRecord(); } });
+
+  // ---------- totals view ----------
+  function rangeBounds() {
+    const r = $("range").value, t = today();
+    if (r === "week") { const d = parse(t); const back = (d.getDay() + 6) % 7; return [addDays(t, -back), addDays(t, 6 - back), "This week"]; }
+    if (r === "month") { const d = parse(t); const s = iso(new Date(d.getFullYear(), d.getMonth(), 1)); const e = iso(new Date(d.getFullYear(), d.getMonth() + 1, 0)); return [s, e, parse(t).toLocaleDateString(undefined, { month: "long", year: "numeric" })]; }
+    if (r === "last30") return [addDays(t, -29), t, "Last 30 days"];
+    if (r === "custom") {
+      const f = $("fromDate").value || "0000-01-01", to = $("toDate").value || "9999-12-31";
+      return [f, to, `${$("fromDate").value ? shortDate(f) : "Start"} to ${$("toDate").value ? shortDate(to) : "today"}`];
+    }
+    return ["0000-01-01", "9999-12-31", "All time"];
+  }
+
+  let lastSummary = "";
+  function renderTotals() {
+    const [from, to, label] = rangeBounds();
+    $("rangeLabel").textContent = label;
+    const byPerson = new Map(), byDay = new Map(), tot = zero();
+    for (const v of tally.values()) {
+      if (!v || v.date < from || v.date > to || sum(v.counts) === 0) continue;
+      const c = v.counts || {};
+      if (!byPerson.has(v.person)) byPerson.set(v.person, zero());
+      if (!byDay.has(v.date)) byDay.set(v.date, zero());
+      const p = byPerson.get(v.person), d = byDay.get(v.date);
+      SNACKS.forEach((s) => { const n = Number(c[s.key]) || 0; p[s.key] += n; d[s.key] += n; tot[s.key] += n; });
+    }
+    const grand = sum(tot);
+    const maxSnack = Math.max(1, ...SNACKS.map((s) => tot[s.key]));
+    const daysLogged = byDay.size;
+    $("tiles").innerHTML = `<div class="tile all"><span class="lab">All snacks</span><span class="big num">${grand}</span><span class="unit">${daysLogged} meeting day${daysLogged === 1 ? "" : "s"}</span></div>` +
+      SNACKS.map((s) => `<div class="tile" style="--c:var(--${s.key})"><span class="lab">${icon(s.key)}${s.name}</span><span class="big num">${tot[s.key]}</span><div class="bar"><i style="width:${(tot[s.key] / maxSnack) * 100}%"></i></div></div>`).join("");
+
+    const rows = sortedPeople().filter(([id, p]) => p.active !== false || byPerson.has(id));
+    for (const id of byPerson.keys()) if (!people.has(id)) rows.push([id, { name: "Unknown person" }]);
+    rows.sort((a, b) => sum(byPerson.get(b[0])) - sum(byPerson.get(a[0])));
+    const cell = (n) => `<td class="${n ? "" : "z"}">${n}</td>`;
+    $("totTable").innerHTML = `<thead><tr><th scope="col">Person</th>${SNACKS.map((s) => `<th scope="col">${s.name}</th>`).join("")}<th scope="col">Total</th></tr></thead><tbody>` +
+      (rows.length ? rows.map(([id, p]) => { const c = byPerson.get(id) || zero(); return `<tr><td>${esc(p.name || "Unnamed")}${p.active === false ? ' <span class="hint">(removed)</span>' : ""}</td>${SNACKS.map((s) => cell(c[s.key])).join("")}<td class="tot">${sum(c)}</td></tr>`; }).join("")
+        : `<tr><td colspan="7" class="z" style="text-align:center">No people yet</td></tr>`) +
+      `</tbody><tfoot><tr><td>Everyone</td>${SNACKS.map((s) => `<td>${tot[s.key]}</td>`).join("")}<td>${grand}</td></tr></tfoot>`;
+
+    const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    $("dayList").innerHTML = days.length ? days.map(([date, d]) => `<button class="dayitem" data-date="${date}"><strong>${shortDate(date)}</strong><span class="chips">${SNACKS.filter((s) => d[s.key]).map((s) => `<span class="chip num" style="--c:var(--${s.key})">${icon(s.key)}${d[s.key]}</span>`).join("")}</span><span class="num" style="font-weight:700">${sum(d)}</span></button>`).join("")
+      : `<p class="hint">Nothing recorded in this period yet.</p>`;
+
+    lastSummary = [`Snack totals: ${label}`, ...rows.map(([id, p]) => { const c = byPerson.get(id) || zero(); return `${p.name || "Unnamed"}: ${SNACKS.map((s) => `${s.name} ${c[s.key]}`).join(", ")} (total ${sum(c)})`; }), `Everyone: ${SNACKS.map((s) => `${s.name} ${tot[s.key]}`).join(", ")} (total ${grand})`].join("\n");
+  }
+
+  $("range").addEventListener("change", () => { const c = $("range").value === "custom"; $("fromWrap").hidden = !c; $("toWrap").hidden = !c; renderTotals(); });
+  $("fromDate").addEventListener("change", renderTotals);
+  $("toDate").addEventListener("change", renderTotals);
+  $("dayList").addEventListener("click", (e) => { const b = e.target.closest("[data-date]"); if (!b) return; curDate = b.dataset.date; location.hash = "record"; });
+  $("copyBtn").addEventListener("click", () => {
+    try { navigator.clipboard.writeText(lastSummary).then(() => toast("Summary copied"), fallbackCopy); }
+    catch { fallbackCopy(); }
+  });
+  function fallbackCopy() {
+    const ta = document.createElement("textarea"); ta.value = lastSummary; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); toast("Summary copied"); } catch { toast("Couldn't copy. Select the table text instead."); }
+    ta.remove();
+  }
+
+  // ---------- people view ----------
+  const confirming = new Set();
+  function renderPeople() {
+    const act = sortedPeople().filter(([, p]) => p.active !== false);
+    const gone = sortedPeople().filter(([, p]) => p.active === false);
+    $("activeList").innerHTML = act.length ? act.map(([id, p]) => `<li><input type="text" value="${esc(p.name || "")}" data-rename="${esc(id)}" maxlength="40" aria-label="Name"><button class="btn ${confirming.has(id) ? "danger" : ""}" data-remove="${esc(id)}">${confirming.has(id) ? "Confirm remove" : "Remove"}</button></li>`).join("")
+      : `<li class="hint">No one yet. Add the first person above.</li>`;
+    $("goneWrap").hidden = !gone.length;
+    $("goneList").innerHTML = gone.map(([id, p]) => `<li><span class="gone-name">${esc(p.name || "Unnamed")}</span><button class="btn" data-restore="${esc(id)}">Restore</button></li>`).join("");
+  }
+
+  $("addForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("newName").value.trim();
+    if (!name) return;
+    const dup = [...people.values()].find((p) => (p.name || "").toLowerCase() === name.toLowerCase() && p.active !== false);
+    if (dup) { toast(`${name} is already on the list`); return; }
+    const id = "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    if (savePerson(id, { name, active: true, order: Date.now() })) { $("newName").value = ""; toast(`Added ${name}`); }
+  });
+  $("activeList").addEventListener("change", (e) => {
+    const id = e.target.dataset.rename; if (!id) return;
+    const name = e.target.value.trim(); const p = people.get(id);
+    if (!name || !p || name === p.name) { e.target.value = p?.name || ""; return; }
+    if (savePerson(id, { ...p, name })) toast("Name saved");
+  });
+  $("activeList").addEventListener("click", (e) => {
+    const id = e.target.dataset?.remove; if (!id) return;
+    if (!confirming.has(id)) { confirming.add(id); renderPeople(); setTimeout(() => { confirming.delete(id); renderPeople(); }, 4000); return; }
+    confirming.delete(id);
+    const p = people.get(id);
+    if (savePerson(id, { ...p, active: false })) toast(`Removed ${p.name}. Their past snacks stay in the totals.`);
+  });
+  $("goneList").addEventListener("click", (e) => {
+    const id = e.target.dataset?.restore; if (!id) return;
+    const p = people.get(id);
+    if (savePerson(id, { ...p, active: true, order: Date.now() })) toast(`Restored ${p.name}`);
+  });
+
+  // ---------- export / import ----------
+  $("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(snapshot(), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `snack-tally-${today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast("Exported");
+  });
+  $("importBtn").addEventListener("click", () => $("importFile").click());
+  $("importFile").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { toast("That file isn't a snack tally export."); return; }
+    if (!data || data.app !== "meeting-snack-tally" || typeof data.people !== "object" || typeof data.tally !== "object") { toast("That file isn't a snack tally export."); return; }
+    let addedP = 0, changedT = 0;
+    for (const [id, p] of Object.entries(data.people)) {
+      if (!p || typeof p.name !== "string") continue;
+      const mine = people.get(id);
+      if (!mine) addedP++;
+      if (!mine || (p.updatedAt || 0) > (mine.updatedAt || 0)) people.set(id, p);
+    }
+    for (const [id, t] of Object.entries(data.tally)) {
+      if (!t || typeof t.date !== "string" || typeof t.person !== "string" || typeof t.counts !== "object") continue;
+      const mine = tally.get(id);
+      if (!mine || (t.updatedAt || 0) > (mine.updatedAt || 0)) { tally.set(id, t); changedT++; }
+    }
+    persist(); renderAll();
+    toast(`Imported: ${addedP} new ${addedP === 1 ? "person" : "people"}, ${changedT} updated ${changedT === 1 ? "entry" : "entries"}`);
+  });
+
+  // Keep other open tabs of the page in step.
+  window.addEventListener("storage", (e) => { if (e.key === STORE_KEY) { load(); renderAll(); } });
+
+  // ---------- routing ----------
+  const VIEWS = ["record", "totals", "people"];
+  function route() {
+    const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "record";
+    VIEWS.forEach((n) => { $("view-" + n).hidden = n !== v; });
+    document.querySelectorAll(".tabs a").forEach((a) => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    renderAll();
+  }
+  window.addEventListener("hashchange", route);
+
+  function renderAll() { renderRecord(); renderTotals(); renderPeople(); }
+
+  load();
+  route();
+})();
+</script>
+</body>
+</html>
