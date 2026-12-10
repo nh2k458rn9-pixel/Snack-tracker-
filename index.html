@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Snacks">
+<meta name="theme-color" content="#f7f5f0">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Snack Tracker</title>
+<style>
+  :root { --bg:#f7f5f0; --card:#ffffff; --ink:#222; --muted:#777; --accent:#e07a2e; --danger:#b3261e; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; font-family: -apple-system, system-ui, sans-serif;
+    background:var(--bg); color:var(--ink);
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+  header { padding: 18px 16px 8px; }
+  h1 { font-size: 26px; margin:0; }
+  .sub { color:var(--muted); font-size:14px; margin-top:4px; }
+  form {
+    margin: 12px 16px; background:var(--card); border-radius:14px;
+    padding:14px; box-shadow:0 1px 3px rgba(0,0,0,.08);
+    display:grid; gap:10px;
+  }
+  input, select, button { font: inherit; border-radius:10px; border:1px solid #ddd; padding:12px; width:100%; }
+  button { background:var(--accent); color:#fff; border:none; font-weight:600; }
+  button.secondary { background:#eee; color:var(--ink); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  section { margin: 0 16px 16px; }
+  h2 { font-size:16px; margin: 14px 0 8px; color:var(--muted); font-weight:600; }
+  .item {
+    background:var(--card); border-radius:12px; padding:12px 14px; margin-bottom:8px;
+    display:flex; justify-content:space-between; align-items:center; gap:10px;
+    box-shadow:0 1px 2px rgba(0,0,0,.06);
+  }
+  .item .name { font-weight:600; }
+  .item .meta { color:var(--muted); font-size:13px; margin-top:2px; }
+  .del { background:none; color:var(--danger); width:auto; padding:6px 8px; font-size:20px; }
+  .empty { color:var(--muted); text-align:center; padding:20px 0; }
+  .tools { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin: 0 16px 24px; }
+  .tools button { font-size:14px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Snack Tracker</h1>
+  <div class="sub" id="todaySummary"></div>
+</header>
+
+<form id="addForm">
+  <input id="snack" type="text" placeholder="What did you have?" required maxlength="60" autocomplete="off">
+  <div class="row">
+    <input id="qty" type="number" min="1" max="99" value="1" aria-label="Quantity">
+    <input id="when" type="time" aria-label="Time">
+  </div>
+  <input id="notes" type="text" placeholder="Notes (optional)" maxlength="140" autocomplete="off">
+  <button type="submit">Add snack</button>
+</form>
+
+<section>
+  <h2>Today</h2>
+  <div id="today"></div>
+  <h2>Earlier</h2>
+  <div id="earlier"></div>
+</section>
+
+<div class="tools">
+  <button class="secondary" id="exportBtn">Export backup</button>
+  <button class="secondary" id="importBtn">Import backup</button>
+  <input type="file" id="importFile" accept="application/json" class="hidden">
+</div>
+
+<script>
+(function () {
+  const KEY = "snackTracker.v1";
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      const data = raw ? JSON.parse(raw) : [];
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      console.error("Could not read saved snacks", e);
+      return [];
+    }
+  }
+
+  function save(list) {
+    localStorage.setItem(KEY, JSON.stringify(list));
+  }
+
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
+  function fmtTime(iso) {
+    return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  function fmtDay(iso) {
+    return new Date(iso).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  function render() {
+    const list = load().sort((a, b) => new Date(b.at) - new Date(a.at));
+    const today = todayStr();
+    const todayItems = list.filter(s => s.day === today);
+    const earlier = list.filter(s => s.day !== today);
+
+    const todayCount = todayItems.reduce((n, s) => n + s.qty, 0);
+    document.getElementById("todaySummary").textContent =
+      todayCount === 0 ? "Nothing logged today yet" :
+      todayCount + (todayCount === 1 ? " snack" : " snacks") + " today";
+
+    fillList("today", todayItems, false);
+    fillList("earlier", earlier, true);
+  }
+
+  function fillList(id, items, showDay) {
+    const host = document.getElementById(id);
+    host.textContent = "";
+    if (items.length === 0) {
+      host.appendChild(el("div", "empty", id === "today" ? "No snacks yet today" : "No earlier snacks"));
+      return;
+    }
+    items.forEach(s => {
+      const row = el("div", "item");
+      const info = el("div");
+      const title = s.qty > 1 ? s.qty + " × " + s.name : s.name;
+      info.appendChild(el("div", "name", title));
+      const metaParts = [showDay ? fmtDay(s.at) : null, fmtTime(s.at)];
+      if (s.notes) metaParts.push(s.notes);
+      info.appendChild(el("div", "meta", metaParts.filter(Boolean).join(" · ")));
+      const del = el("button", "del", "×");
+      del.setAttribute("aria-label", "Delete " + s.name);
+      del.addEventListener("click", () => {
+        if (confirm("Delete this entry?")) {
+          save(load().filter(x => x.id !== s.id));
+          render();
+        }
+      });
+      row.appendChild(info);
+      row.appendChild(del);
+      host.appendChild(row);
+    });
+  }
+
+  document.getElementById("addForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const name = document.getElementById("snack").value.trim();
+    if (!name) return;
+    const qty = Math.max(1, parseInt(document.getElementById("qty").value, 10) || 1);
+    const timeVal = document.getElementById("when").value; // "HH:MM" or ""
+    const now = new Date();
+    if (timeVal) {
+      const [h, m] = timeVal.split(":").map(Number);
+      now.setHours(h, m, 0, 0);
+    }
+    const entry = {
+      id: (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)),
+      name: name,
+      qty: qty,
+      notes: document.getElementById("notes").value.trim(),
+      at: now.toISOString(),
+      day: todayStr()
+    };
+    const list = load();
+    list.push(entry);
+    save(list);
+    e.target.reset();
+    document.getElementById("qty").value = 1;
+    render();
+  });
+
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), snacks: load() }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "snack-backup-" + todayStr() + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  const importBtn = document.getElementById("importBtn");
+  const importFile = document.getElementById("importFile");
+  importBtn.addEventListener("click", () => importFile.click());
+  importFile.addEventListener("change", () => {
+    const f = importFile.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        const incoming = Array.isArray(parsed) ? parsed : parsed.snacks;
+        if (!Array.isArray(incoming)) throw new Error("No snacks list found");
+        const existing = load();
+        const ids = new Set(existing.map(s => s.id));
+        const added = incoming.filter(s => s && s.id && !ids.has(s.id));
+        save(existing.concat(added));
+        alert("Imported " + added.length + " new entries.");
+        render();
+      } catch (e) {
+        alert("That file could not be imported.");
+      }
+      importFile.value = "";
+    };
+    reader.readAsText(f);
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").catch(err => console.error("Offline support unavailable", err));
+    });
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
